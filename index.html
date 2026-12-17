@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_top">
+<title>日程調整</title>
+<script>
+  // 予期しないエラーを画面に表示する（原因の確認用）
+  window.onerror = function (msg, src, line) {
+    var el = document.getElementById('boot-err');
+    if (el) { el.hidden = false; el.textContent = 'エラーが発生しました：' + msg + '（' + line + ' 行目）'; }
+  };
+</script>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --line:#e1e4e9; --text:#1f2933; --muted:#6b7684;
+    --accent:#2f6fde; --accent-weak:#e9f0fd;
+    --ok:#1f9d55; --mid:#d98b00; --ng:#d64545; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI","Meiryo",sans-serif;
+    font-size:15px;line-height:1.6}
+  .wrap{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:17px;margin:0 0 12px}
+  .muted{color:var(--muted);font-size:13px}
+  .pre{white-space:pre-wrap}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .spacer{flex:1}
+  label.f{display:block;font-weight:600;margin:16px 0 6px;font-size:14px}
+  input[type=text],input[type=password],input[type=date],textarea{
+    width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:inherit}
+  textarea{min-height:90px;resize:vertical}
+  input:focus,textarea:focus{outline:3px solid var(--accent-weak);border-color:var(--accent)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;border-radius:8px;
+    border:1px solid var(--line);background:#fff;color:var(--text);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;text-decoration:none}
+  .btn:hover{background:#f0f2f5}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{filter:brightness(.94)}
+  .btn.danger{color:var(--ng);border-color:#f0c4c4}
+  .btn.big{padding:16px 20px;font-size:16px;flex:1;flex-direction:column;gap:2px}
+  .btn.big small{font-weight:400;font-size:12px;opacity:.8}
+  .btn.sm{padding:4px 10px;font-size:13px}
+  .btn:disabled{opacity:.5;cursor:default}
+  table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+  th{font-size:13px;color:var(--muted);font-weight:600;background:#fafbfc;white-space:nowrap}
+  td.num,th.num{text-align:center;white-space:nowrap}
+  tr.click{cursor:pointer}
+  tr.click:hover td{background:var(--accent-weak)}
+  .scroll{overflow-x:auto}
+  .msg{padding:10px 12px;border-radius:8px;margin:12px 0 0;font-size:14px}
+  .msg.err{background:#fdecec;color:#a52a2a;border:1px solid #f5c6c6}
+  .msg.ok{background:#eaf7ef;color:#17663a;border:1px solid #c3e6cf}
+  .empty{color:var(--muted);text-align:center;padding:28px 0}
+
+  /* 候補入力（管理者） */
+  .cand{display:grid;grid-template-columns:170px 140px 1fr auto;gap:8px;align-items:center;margin-bottom:8px}
+  .cand .c-fmt{font-weight:600;font-size:14px}
+  .cand .c-fmt.none{color:var(--muted);font-weight:400}
+  .urlbox{display:flex;gap:8px;margin-top:6px}
+  .urlbox input{flex:1;background:#fafbfc;font-size:13px}
+  .url-area{margin-top:12px}
+  .qr-box{display:flex;gap:16px;align-items:center;margin-top:14px}
+  .qr{width:180px;height:180px;flex:none;image-rendering:pixelated;border:1px solid var(--line);border-radius:8px;background:#fff}
+  @media (max-width:640px){ .qr-box{flex-direction:column;align-items:flex-start} }
+
+  /* 記号 */
+  .mark{font-weight:700;font-size:17px}
+  .m-o{color:var(--ok)} .m-t{color:var(--mid)} .m-x{color:var(--ng)}
+  .cnote{font-size:12px;color:var(--muted);white-space:pre-wrap;max-width:180px}
+  tr.best td{background:#eefaf2}
+  .badge{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--ok);border-radius:4px;padding:0 6px;margin-left:6px;vertical-align:2px}
+
+  /* 参加者回答 */
+  .count{font-size:15px}
+  .count b{font-size:24px;color:var(--accent);margin:0 2px}
+  /* 1 候補 = 1 行：日付、備考（管理者）、マルサンカクバツ、備考（回答者） */
+  .pcand{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:8px;
+    display:grid;grid-template-columns:140px minmax(60px,170px) auto 1fr;gap:12px;align-items:center}
+  .pcand.missing{border-color:var(--ng);background:#fff7f7}
+  .pcand .pdate{font-weight:700;font-size:15px;white-space:nowrap}
+  .pcand .pinfo{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+  .pcand .pnote{min-width:0;padding:7px 10px}
+  .choice{display:flex;gap:6px}
+  .choice button{width:46px;height:38px;border-radius:8px;border:1px solid var(--line);background:#fff;
+    font-size:18px;font-weight:700;cursor:pointer;color:#9aa3ae}
+  .choice button:hover{background:#f3f4f6}
+  .choice button.on.o{background:var(--ok);border-color:var(--ok);color:#fff}
+  .choice button.on.t{background:var(--mid);border-color:var(--mid);color:#fff}
+  .choice button.on.x{background:var(--ng);border-color:var(--ng);color:#fff}
+
+  #loading{position:fixed;inset:0;background:rgba(255,255,255,.55);display:none;align-items:center;justify-content:center;z-index:50}
+  #loading.on{display:flex}
+  .spinner{width:36px;height:36px;border:4px solid var(--accent-weak);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2933;color:#fff;padding:8px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
+  #toast.on{opacity:1}
+  [hidden]{display:none!important}
+
+  @media (max-width:640px){
+    .cand{grid-template-columns:1fr auto;border-bottom:1px dashed var(--line);padding-bottom:8px}
+    .cand .c-fmt{grid-column:1/-1;order:-1}
+    .cand .c-note{grid-column:1/-1}
+    /* スマホ幅では 1 行に収まらないため、上段に日付と備考、下段にマルサンカクバツと回答者の備考を置く */
+    .pcand{grid-template-columns:auto 1fr;gap:8px 10px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="msg err" id="boot-err" hidden></div>
+
+  <!-- ============ 管理者：ログイン ============ -->
+  <section class="view" id="v-login" hidden>
+    <div class="card" style="max-width:420px;margin:40px auto">
+      <h1>日程調整 管理者</h1>
+      <p class="muted">管理者パスワードを入力してください。</p>
+      <form id="login-form">
+        <input type="password" id="login-pw" autocomplete="current-password" placeholder="パスワード">
+        <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn primary" type="submit">ログイン</button></div>
+      </form>
+      <div class="msg err" id="login-err" hidden></div>
+    </div>
+  </section>
+
+  <!-- ============ 管理者：案件一覧 ============ -->
+  <section class="view" id="v-list" hidden>
+    <div class="row" style="margin-bottom:14px">
+      <h1>スケジュール調整案件一覧</h1>
+      <span class="spacer"></span>
+      <button class="btn" data-act="reload-list">更新</button>
+      <button class="btn primary" data-act="new">＋ 新規</button>
+    </div>
+    <div class="card" style="padding:0">
+      <div class="scroll">
+        <table>
+          <thead><tr><th>タイトル</th><th class="num">候補数</th><th class="num">回答数</th><th>作成日</th></tr></thead>
+          <tbody id="list-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 管理者：新規作成／編集 ============ -->
+  <section class="view" id="v-edit" hidden>
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn sm" data-act="back-list">&larr; 一覧へ</button>
+      <h1 id="edit-heading" style="margin:0 0 0 8px">新規作成</h1>
+    </div>
+    <div class="card">
+      <label class="f" for="e-title" style="margin-top:0">タイトル</label>
+      <input type="text" id="e-title" maxlength="200" placeholder="例：12月 定例ミーティング">
+      <label class="f" for="e-desc">概要</label>
+      <textarea id="e-desc" placeholder="例：場所&#x30FB;目的&#x30FB;所要時間など"></textarea>
+
+      <label class="f">日程候補</label>
+      <div class="muted" style="margin-bottom:8px">日付はカレンダーから選択してください。備考には時間などを自由に入力できます。</div>
+      <div id="e-cands"></div>
+      <button class="btn sm" data-act="add-cand">＋ 候補を追加</button>
+
+      <div class="msg err" id="edit-err" hidden></div>
+      <div class="row" style="margin-top:18px">
+        <span class="spacer"></span>
+        <button class="btn primary" data-act="save">保存</button>
+      </div>
+    </div>
+
+    <div class="card" id="edit-url" hidden>
+      <h2>参加者に配布する URL</h2>
+      <div class="msg ok" id="edit-saved" hidden>保存しました。下の URL を参加者に配布してください。</div>
+      <div class="url-area"></div>
+      <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn" data-act="to-detail">回答状況を見る &rarr;</button></div>
+    </div>
+  </section>
+
+  <!-- ============ 管理者：回答状況 ============ -->
+  <section class="view" id="v-detail" hidden>
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn sm" data-act="back-list">&larr; 一覧へ</button>
+      <span class="spacer"></span>
+      <button class="btn sm" data-act="reload-detail">更新</button>
+      <button class="btn sm" data-act="edit">編集</button>
+      <button class="btn sm danger" data-act="delete">削除</button>
+    </div>
+    <div class="card">
+      <h1 id="d-title"></h1>
+      <div class="pre muted" id="d-desc"></div>
+      <h2 style="margin-top:18px">参加者に配布する URL</h2>
+      <div class="url-area"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0">入力状況</h2>
+        <span class="spacer"></span>
+        <span class="count">回答者 <b id="d-count">0</b> 名</span>
+      </div>
+      <div class="scroll"><table id="d-table"></table></div>
+      <div class="muted" style="margin-top:8px">&#x25EF; の数が最も多い候補日を緑色で表示しています（同数の場合は &#x25B3; の数で比較）。</div>
+    </div>
+  </section>
+
+  <!-- ============ 参加者：共通ヘッダー ============ -->
+  <div class="card" id="p-header" hidden>
+    <h1 id="p-title"></h1>
+    <div class="pre muted" id="p-desc"></div>
+  </div>
+
+  <!-- ============ 参加者：名前入力 ============ -->
+  <section class="view" id="v-pname" hidden>
+    <div class="card">
+      <h2>お名前を入力してください</h2>
+      <form id="pname-form">
+        <input type="text" id="p-name" maxlength="50" placeholder="例：山田 太郎" autocomplete="name">
+        <div class="muted" style="margin-top:6px">修正の際は、最初に登録したときと同じ名前を入力してください（スペースの有無は区別しません）。</div>
+        <div class="msg err" id="pname-err" hidden></div>
+        <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" type="submit">次へ</button></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ 参加者：新規 or 修正 ============ -->
+  <section class="view" id="v-pmode" hidden>
+    <div class="card">
+      <h2><span id="pm-name"></span> さん</h2>
+      <p class="muted" style="margin-top:0">どちらかを選んでください。</p>
+      <div class="row" style="align-items:stretch">
+        <button class="btn primary big" data-act="p-new">新規作成<small>はじめて回答する</small></button>
+        <button class="btn big" data-act="p-edit">修正<small>登録済みの回答を直す</small></button>
+      </div>
+      <div class="msg err" id="pmode-err" hidden></div>
+      <div class="row" style="margin-top:14px"><button class="btn sm" data-act="p-back-name">&larr; 名前の入力に戻る</button></div>
+    </div>
+  </section>
+
+  <!-- ============ 参加者：日程入力 ============ -->
+  <section class="view" id="v-pform" hidden>
+    <div class="card">
+      <div class="row" style="margin-bottom:12px">
+        <div class="count">現在までの回答者数 <b id="pf-count">0</b> 名</div>
+        <span class="spacer"></span>
+        <span class="muted" id="pf-who"></span>
+      </div>
+      <div class="muted" style="margin-bottom:10px">各候補日について &#x25EF;（参加できる）&#x30FB;&#x25B3;（調整すれば参加できる）&#x30FB;&#xD7;（参加できない）を選んでください。</div>
+      <div id="pf-cands"></div>
+      <div class="msg err" id="pform-err" hidden></div>
+      <div class="row" style="margin-top:16px">
+        <button class="btn sm" data-act="p-back-mode">&larr; 戻る</button>
+        <span class="spacer"></span>
+        <button class="btn primary" data-act="p-submit" style="padding:10px 32px">提出</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 参加者：完了 ============ -->
+  <section class="view" id="v-pdone" hidden>
+    <div class="card" style="text-align:center">
+      <h2>回答を提出しました</h2>
+      <p id="pd-text" class="muted"></p>
+      <button class="btn" data-act="p-restart">最初の画面に戻る</button>
+    </div>
+  </section>
+
+  <!-- ============ エラー ============ -->
+  <section class="view" id="v-fatal" hidden>
+    <div class="card"><div class="msg err" id="fatal-msg" style="margin:0"></div></div>
+  </section>
+</div>
+
+<div id="loading"><div class="spinner"></div></div>
+<div id="toast"></div>
+
+<script>
+/* ================================================================
+ * 【設定】GitHub Pages など、Apps Script 以外の場所にこのファイルを置く場合は、
+ * 下の '' の間に Apps Script の Web アプリの URL（末尾が /exec）を入れてください。
+ * Apps Script の中で使う場合は '' のままで構いません。
+ * ================================================================ */
+const API_URL = 'https://script.google.com/macros/s/AKfycbxY2mEkyXfCoi_fGJabYHBqC7LxxdeNzb4LI14o2vP3o0yHHp1C4_BHD_8AfZN9e-fl/exec';
+
+/* ================================================================
+ * サーバー呼び出し
+ *   Google Apps Script 上では google.script.run を使用。
+ *   API_URL が設定されていれば、その URL にデータを送って呼び出す。
+ *   どちらでもない場合（ローカルでファイルを開いた場合）は localStorage を使う
+ *   動作確認用モックで動きます。
+ * ================================================================ */
+const IS_GAS = typeof google !== 'undefined' && google.script && google.script.run;
+
+/** API_URL への呼び出し（text/plain で送ると、ブラウザの事前確認なしで送れる） */
+async function callRemote(fn, args){
+  let res;
+  try {
+    res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args }),
+    });
+  } catch (e) {
+    throw new Error('サーバーに接続できませんでした。通信状態と、API_URL の設定を確認してください。');
+  }
+  let data;
+  try { data = JSON.parse(await res.text()); }
+  catch (e) { throw new Error('サーバーから正しい応答がありませんでした。Apps Script のデプロイ（アクセスできるユーザー：全員）を確認してください。'); }
+  if (!data.ok) throw new Error(data.error || 'エラーが発生しました。');
+  return data.result;
+}
+
+let loadingN = 0;
+function setLoading(on){
+  loadingN += on ? 1 : -1;
+  document.getElementById('loading').classList.toggle('on', loadingN > 0);
+}
+function api(fn, ...args){
+  setLoading(true);
+  return new Promise((resolve, reject) => {
+    const done = f => v => { setLoading(false); f(v); };
+    if (IS_GAS) {
+      google.script.run.withSuccessHandler(done(resolve)).withFailureHandler(done(reject))[fn](...args);
+    } else if (API_URL) {
+      callRemote(fn, args).then(done(resolve), done(reject));
+    } else {
+      setTimeout(() => {
+        try { done(resolve)(JSON.parse(JSON.stringify(Mock[fn](...args)))); }
+        catch (e) { done(reject)(e); }
+      }, 200);
+    }
+  });
+}
+/** サーバー（doGet）が埋め込んだ値を使う。無い場合（ローカル確認時）はアドレスから読む */
+function getParams(){
+  const sp = window.SERVER_PARAMS;
+  if (sp) return { id: sp.id || '', baseUrl: sp.baseUrl || '' };
+  return { id: new URLSearchParams(location.search).get('id') || '', baseUrl: location.href.split(/[?#]/)[0] };
+}
+
+/* ---------------- ローカル確認用モック（本番では使われません） ---------------- */
+const Mock = (() => {
+  const KEY = 'schedule_mock_db', PW = 'admin';
+  const load = () => JSON.parse(localStorage.getItem(KEY) || '{"events":[],"responses":[]}');
+  const save = db => localStorage.setItem(KEY, JSON.stringify(db));
+  const chk = pw => { if (pw !== PW) throw new Error('パスワードが違います。（ローカル確認用は admin）'); };
+  const norm = s => String(s ?? '').replace(/[\s　]+/g, '');
+  const now = () => new Date().toLocaleString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const find = (db, id) => { const e = db.events.find(x => x.id === id); if (!e) throw new Error('指定された日程調整が見つかりません。URL を確認してください。'); return e; };
+  const pub = (db, e) => ({ id:e.id, title:e.title, description:e.description, candidates:e.candidates, responseCount: db.responses.filter(r => r.eventId === e.id).length });
+  return {
+    getBaseUrl: () => location.href.split(/[?#]/)[0],
+    adminLogin(pw){ chk(pw); return true; },
+    adminListEvents(pw){ chk(pw); const db = load(); return db.events.slice().reverse().map(e => Object.assign({}, e, { responseCount: pub(db, e).responseCount })); },
+    adminGetEvent(pw, id){ chk(pw); const db = load(); const e = find(db, id);
+      return { event: Object.assign(pub(db, e), {createdAt:e.createdAt}), responses: db.responses.filter(r => r.eventId === id) }; },
+    adminSaveEvent(pw, d){ chk(pw);
+      if (!String(d.title || '').trim()) throw new Error('タイトルを入力してください。');
+      if (!d.candidates.length) throw new Error('日程候補を 1 つ以上入力してください。');
+      if (d.candidates.some(c => !c.date)) throw new Error('日付が選択されていない候補があります。');
+      const cands = d.candidates.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+      const db = load(); const t = now();
+      if (d.id) { Object.assign(find(db, d.id), { title: d.title.trim(), description: d.description, candidates: cands, updatedAt: t }); save(db); return d.id; }
+      const id = Math.random().toString(36).slice(2, 14);
+      db.events.push({ id, title: d.title.trim(), description: d.description, candidates: cands, createdAt: t, updatedAt: t }); save(db); return id; },
+    adminDeleteEvent(pw, id){ chk(pw); const db = load(); db.events = db.events.filter(e => e.id !== id); db.responses = db.responses.filter(r => r.eventId !== id); save(db); return true; },
+    getEventPublic(id){ const db = load(); return pub(db, find(db, id)); },
+    lookupResponse(id, name){ const db = load(); const e = find(db, id); const key = norm(name);
+      if (!key) throw new Error('名前を入力してください。');
+      const mine = db.responses.find(r => r.eventId === id && r.nameKey === key);
+      return { found: !!mine, answers: mine ? mine.answers : {}, event: pub(db, e) }; },
+    submitResponse(id, name, answers, mode){ const db = load(); const e = find(db, id); const key = norm(name); const t = now();
+      if (e.candidates.some(c => !answers[c.id] || !answers[c.id].a)) throw new Error(`すべての候補日について ${MARKS} を選択してください。`);
+      const mine = db.responses.find(r => r.eventId === id && r.nameKey === key);
+      if (mode === 'edit') { if (!mine) throw new Error('「' + name + '」さんの回答は見つかりませんでした。'); Object.assign(mine, { name: name.trim(), answers, updatedAt: t }); }
+      else { if (mine) throw new Error('同じ名前の回答がすでにあります。内容を変える場合は「修正」を選んでください。');
+        db.responses.push({ eventId: id, name: name.trim(), nameKey: key, answers, createdAt: t, updatedAt: t }); }
+      save(db); return { responseCount: db.responses.filter(r => r.eventId === id).length }; },
+  };
+})();
+
+/* ================================================================
+ * QR コード生成（外部サービスを使わずブラウザ内で作成）
+ *   バイトモード・誤り訂正レベル M・バージョン 1-40 自動選択。
+ *   QR.toDataUrl(text) で PNG 画像（data URL）を返す。
+ * ================================================================ */
+const QR = (() => {
+  // 誤り訂正レベル M の 1 ブロックあたり訂正コード語数 / ブロック数（添字 = バージョン）
+  const ECC = [-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28];
+  const BLK = [-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49];
+  const FORMAT_M = 0;
+
+  function rawModules(ver){
+    let r = (16 * ver + 128) * ver + 64;
+    if (ver >= 2) {
+      const n = Math.floor(ver / 7) + 2;
+      r -= (25 * n - 10) * n - 55;
+      if (ver >= 7) r -= 36;
+    }
+    return r;
+  }
+  const dataCodewords = ver => Math.floor(rawModules(ver) / 8) - ECC[ver] * BLK[ver];
+
+  // リード・ソロモン符号（GF(256)、原始多項式 0x11D）
+  function gfMul(x, y){
+    let z = 0;
+    for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; }
+    return z & 0xFF;
+  }
+  function rsDivisor(deg){
+    const r = new Array(deg).fill(0); r[deg - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < deg; j++) { r[j] = gfMul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; }
+      root = gfMul(root, 0x02);
+    }
+    return r;
+  }
+  function rsRemainder(data, div){
+    const r = div.map(() => 0);
+    for (const b of data) {
+      const f = b ^ r.shift(); r.push(0);
+      div.forEach((c, i) => { r[i] ^= gfMul(c, f); });
+    }
+    return r;
+  }
+  function alignPositions(ver){
+    if (ver === 1) return [];
+    const n = Math.floor(ver / 7) + 2;
+    const step = Math.floor((ver * 8 + n * 3 + 5) / (n * 4 - 4)) * 2;
+    const r = [6];
+    for (let pos = ver * 4 + 10; r.length < n; pos -= step) r.splice(1, 0, pos);
+    return r;
+  }
+  const bit = (x, i) => ((x >>> i) & 1) !== 0;
+
+  function encode(text){
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let ver = 1;
+    for (; ver <= 40; ver++) {
+      if (4 + (ver < 10 ? 8 : 16) + bytes.length * 8 <= dataCodewords(ver) * 8) break;
+    }
+    if (ver > 40) throw new Error('QR: text too long');
+
+    // データのビット列
+    const bits = [];
+    const push = (v, len) => { for (let i = len - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+    push(4, 4);
+    push(bytes.length, ver < 10 ? 8 : 16);
+    bytes.forEach(b => push(b, 8));
+    const cap = dataCodewords(ver) * 8;
+    push(0, Math.min(4, cap - bits.length));
+    push(0, (8 - bits.length % 8) % 8);
+    for (let pad = 0xEC; bits.length < cap; pad ^= 0xEC ^ 0x11) push(pad, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; data.push(b);
+    }
+
+    // ブロック分割・誤り訂正・インターリーブ
+    const nBlk = BLK[ver], eccLen = ECC[ver], raw = Math.floor(rawModules(ver) / 8);
+    const nShort = nBlk - raw % nBlk, shortLen = Math.floor(raw / nBlk);
+    const div = rsDivisor(eccLen), blocks = [];
+    for (let i = 0, k = 0; i < nBlk; i++) {
+      const dat = data.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1));
+      k += dat.length;
+      const ecc = rsRemainder(dat, div);
+      if (i < nShort) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const all = [];
+    for (let i = 0; i < blocks[0].length; i++) {
+      blocks.forEach((blk, j) => { if (i !== shortLen - eccLen || j >= nShort) all.push(blk[i]); });
+    }
+
+    // モジュール配置
+    const size = ver * 4 + 17;
+    const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+    const isFn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, dark) => { mod[y][x] = dark; isFn[y][x] = true; };
+
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const finder = (cx, cy) => {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    const ap = alignPositions(ver), na = ap.length;
+    for (let i = 0; i < na; i++) for (let j = 0; j < na; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        set(ap[i] + dx, ap[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+    const drawFormat = mask => {
+      const d = (FORMAT_M << 3) | mask;
+      let rem = d;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const b = ((d << 10) | rem) ^ 0x5412;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(b, i));
+      set(8, 7, bit(b, 6)); set(8, 8, bit(b, 7)); set(7, 8, bit(b, 8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(b, i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(b, i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(b, i));
+      set(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let rem = ver;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      const b = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) {
+        const a = size - 11 + i % 3, c = Math.floor(i / 3);
+        set(a, c, bit(b, i)); set(c, a, bit(b, i));
+      }
+    }
+    let k = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - v : v;
+        if (!isFn[y][x] && k < all.length * 8) { mod[y][x] = bit(all[k >>> 3], 7 - (k & 7)); k++; }
+      }
+    }
+
+    // マスク（8 種類から評価点の最も低いものを選ぶ）
+    const maskFn = [
+      (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x, y) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+      (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0,
+    ];
+    const applyMask = m => {
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        if (!isFn[y][x] && maskFn[m](x, y)) mod[y][x] = !mod[y][x];
+      }
+    };
+    const penalty = () => {
+      let p = 0, dark = 0;
+      for (let y = 0; y < size; y++) {
+        for (const horiz of [true, false]) {
+          let run = 1;
+          for (let i = 1; i < size; i++) {
+            const a = horiz ? mod[y][i] : mod[i][y], b = horiz ? mod[y][i - 1] : mod[i - 1][y];
+            if (a === b) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else run = 1;
+          }
+        }
+        for (let x = 0; x < size; x++) {
+          if (mod[y][x]) dark++;
+          if (x < size - 1 && y < size - 1 && mod[y][x] === mod[y][x + 1] && mod[y][x] === mod[y + 1][x] && mod[y][x] === mod[y + 1][x + 1]) p += 3;
+        }
+      }
+      const total = size * size;
+      p += Math.ceil(Math.abs(dark * 20 - total * 10) / total - 1) * 10;
+      return p;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) {
+      applyMask(m); drawFormat(m);
+      const p = penalty();
+      if (p < bestP) { bestP = p; best = m; }
+      applyMask(m);
+    }
+    applyMask(best); drawFormat(best);
+    return mod;
+  }
+
+  function toDataUrl(text, scale = 8, margin = 4){
+    const m = encode(text), n = m.length, px = (n + margin * 2) * scale;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = px;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, px, px);
+    g.fillStyle = '#000';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (m[y][x]) g.fillRect((x + margin) * scale, (y + margin) * scale, scale, scale);
+    }
+    return cv.toDataURL('image/png');
+  }
+  return { encode, toDataUrl };
+})();
+
+/* ================================================================
+ * 共通
+ * ================================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// マル・サンカク・バツの記号はコピー時に文字化けしやすいので文字コードで作る
+const MARK = { o: String.fromCharCode(0x25EF), t: String.fromCharCode(0x25B3), x: String.fromCharCode(0xD7) };
+const MARKS = [MARK.o, MARK.t, MARK.x].join(String.fromCharCode(0x30FB));
+const WD = ['日','月','火','水','木','金','土'];
+const pad = n => String(n).padStart(2, '0');
+/** 2026-12-15 を 2026/12/15（火） の形式にする */
+function fmtDate(s){
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  return `${y}/${pad(m)}/${pad(d)}（${WD[new Date(y, m - 1, d).getDay()]}）`;
+}
+const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const errText = e => String((e && e.message) || e || 'エラーが発生しました。').replace(/^(Error|Exception):\s*/, '');
+
+function show(id){
+  $$('.view').forEach(v => v.hidden = v.id !== id);
+  window.scrollTo(0, 0);
+}
+function setMsg(sel, text){
+  const el = $(sel);
+  el.textContent = text || '';
+  el.hidden = !text;
+}
+function toast(text){
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('on'), 1800);
+}
+function copyText(text, inputEl){
+  const fallback = () => {
+    inputEl.focus(); inputEl.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    return ok;
+  };
+  const report = ok => toast(ok ? 'URL をコピーしました' : 'コピーできませんでした。URL を選択してコピーしてください');
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => report(true), () => report(fallback()));
+  } else {
+    report(fallback());
+  }
+}
+
+let BASE_URL = '';
+const participantUrl = id => `${BASE_URL}?id=${encodeURIComponent(id)}`;
+
+/* ================================================================
+ * 管理者画面
+ * ================================================================ */
+let PW = '';
+let EDIT = null;   // 編集中の案件
+let CUR_ID = '';   // 表示中の案件 ID
+let CUR_EVENT = null;
+
+$('#login-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  setMsg('#login-err', '');
+  const pw = $('#login-pw').value;
+  try {
+    await api('adminLogin', pw);
+    PW = pw;
+    await loadList();
+  } catch (e) { setMsg('#login-err', errText(e)); }
+});
+
+async function loadList(){
+  const list = await api('adminListEvents', PW);
+  $('#list-body').innerHTML = list.length
+    ? list.map(e => `<tr class="click" data-id="${esc(e.id)}">
+        <td><strong>${esc(e.title)}</strong>${e.description ? `<div class="muted">${esc(e.description.slice(0, 60))}${e.description.length > 60 ? '...' : ''}</div>` : ''}</td>
+        <td class="num">${e.candidates.length}</td>
+        <td class="num">${e.responseCount}</td>
+        <td class="muted">${esc(e.createdAt)}</td></tr>`).join('')
+    : `<tr><td colspan="4" class="empty">案件はまだありません。「＋ 新規」から作成してください。</td></tr>`;
+  show('v-list');
+}
+$('#list-body').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr[data-id]');
+  if (tr) openDetail(tr.dataset.id).catch(e => alert(errText(e)));
+});
+
+/* ---------- 新規作成／編集 ---------- */
+const newCand = (date = '') => ({ id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, note: '' });
+
+function openEdit(ev){
+  EDIT = ev
+    ? { id: ev.id, title: ev.title, description: ev.description, candidates: ev.candidates.map(c => Object.assign({}, c)) }
+    : { id: '', title: '', description: '', candidates: [newCand()] };
+  $('#edit-heading').textContent = ev ? '案件の編集' : '新規作成';
+  $('#e-title').value = EDIT.title;
+  $('#e-desc').value = EDIT.description;
+  setMsg('#edit-err', '');
+  $('#edit-saved').hidden = true;
+  $('#edit-url').hidden = !EDIT.id;
+  if (EDIT.id) fillUrl('#edit-url', EDIT.id);
+  renderCands();
+  show('v-edit');
+}
+function renderCands(){
+  $('#e-cands').innerHTML = EDIT.candidates.map((c, i) => `
+    <div class="cand" data-i="${i}">
+      <input type="date" class="c-date" value="${esc(c.date)}" aria-label="候補日 ${i + 1}">
+      <span class="c-fmt ${c.date ? '' : 'none'}">${c.date ? fmtDate(c.date) : '日付未選択'}</span>
+      <input type="text" class="c-note" value="${esc(c.note)}" maxlength="200" placeholder="備考（例：14:00&#x301C;16:00）">
+      <button class="btn sm danger c-del" type="button" title="この候補を削除">削除</button>
+    </div>`).join('');
+}
+function onCandInput(ev){
+  const row = ev.target.closest('.cand');
+  if (!row) return;
+  const c = EDIT.candidates[+row.dataset.i];
+  if (ev.target.classList.contains('c-date')) {
+    c.date = ev.target.value;
+    const f = row.querySelector('.c-fmt');
+    f.textContent = c.date ? fmtDate(c.date) : '日付未選択';
+    f.classList.toggle('none', !c.date);
+  } else if (ev.target.classList.contains('c-note')) {
+    c.note = ev.target.value;
+  }
+}
+$('#e-cands').addEventListener('input', onCandInput);
+$('#e-cands').addEventListener('change', onCandInput);
+$('#e-cands').addEventListener('click', ev => {
+  if (!ev.target.classList.contains('c-del')) return;
+  EDIT.candidates.splice(+ev.target.closest('.cand').dataset.i, 1);
+  renderCands();
+});
+function addCand(){
+  const last = EDIT.candidates[EDIT.candidates.length - 1];
+  let date = '';
+  if (last && last.date) { const d = new Date(last.date + 'T00:00:00'); d.setDate(d.getDate() + 1); date = isoDate(d); }
+  EDIT.candidates.push(newCand(date));
+  renderCands();
+  const dates = $$('#e-cands .c-date');
+  dates[dates.length - 1].focus();
+}
+
+async function saveEvent(){
+  setMsg('#edit-err', '');
+  $('#edit-saved').hidden = true;
+  EDIT.title = $('#e-title').value.trim();
+  EDIT.description = $('#e-desc').value;
+  if (!EDIT.title) return setMsg('#edit-err', 'タイトルを入力してください。');
+  if (!EDIT.candidates.length) return setMsg('#edit-err', '日程候補を 1 つ以上入力してください。');
+  if (EDIT.candidates.some(c => !c.date)) return setMsg('#edit-err', '日付が選択されていない候補があります。カレンダーから選択するか、その候補を削除してください。');
+  try {
+    EDIT.id = await api('adminSaveEvent', PW, EDIT);
+    EDIT.candidates.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    renderCands();
+    $('#edit-heading').textContent = '案件の編集';
+    fillUrl('#edit-url', EDIT.id);
+    $('#edit-url').hidden = false;
+    $('#edit-saved').hidden = false;
+    $('#edit-url').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (e) { setMsg('#edit-err', errText(e)); }
+}
+/** 参加者用 URL と、その QR コードを表示する */
+function fillUrl(containerSel, id){
+  const url = participantUrl(id);
+  let qr;
+  try { qr = `<img class="qr" src="${QR.toDataUrl(url)}" alt="参加者用 URL の QR コード">`; }
+  catch (e) { qr = '<div class="muted">QR コードを作成できませんでした。</div>'; }
+  $(containerSel + ' .url-area').innerHTML = `
+    <div class="urlbox"><input type="text" readonly class="url-input" value="${esc(url)}"><button class="btn primary" data-act="copy-url">URL をコピー</button></div>
+    <div class="qr-box">${qr}
+      <div class="muted">参加者はスマートフォンのカメラでこの QR コードを読み取ると回答画面を開けます。<br>
+      画像を右クリック（スマートフォンでは長押し）すると、保存やコピーができます。資料や掲示物に貼り付けて配布してください。</div>
+    </div>`;
+}
+
+/* ---------- 回答状況 ---------- */
+async function openDetail(id){
+  const d = await api('adminGetEvent', PW, id);
+  const ev = d.event, rs = d.responses;
+  CUR_ID = ev.id; CUR_EVENT = ev;
+  $('#d-title').textContent = ev.title;
+  $('#d-desc').textContent = ev.description;
+  $('#d-desc').hidden = !ev.description;
+  fillUrl('#v-detail', ev.id);
+  $('#d-count').textContent = rs.length;
+
+  const stats = ev.candidates.map(c => {
+    const s = { o:0, t:0, x:0 };
+    rs.forEach(r => { const a = r.answers[c.id]; if (a && s[a.a] != null) s[a.a]++; });
+    return s;
+  });
+  const score = s => s.o * 1000 + s.t;
+  const best = rs.length ? Math.max(...stats.map(score)) : -1;
+
+  const head = `<thead><tr><th>候補日</th><th>備考</th>
+      <th class="num m-o">${MARK.o}</th><th class="num m-t">${MARK.t}</th><th class="num m-x">${MARK.x}</th>
+      ${rs.map(r => `<th class="num" title="更新: ${esc(r.updatedAt)}">${esc(r.name)}</th>`).join('')}</tr></thead>`;
+  const body = ev.candidates.map((c, i) => {
+    const s = stats[i];
+    const isBest = best > 0 && score(s) === best;
+    return `<tr class="${isBest ? 'best' : ''}">
+      <td style="white-space:nowrap"><strong>${fmtDate(c.date)}</strong>${isBest ? '<span class="badge">最多</span>' : ''}</td>
+      <td class="cnote">${esc(c.note)}</td>
+      <td class="num">${s.o}</td><td class="num">${s.t}</td><td class="num">${s.x}</td>
+      ${rs.map(r => { const a = r.answers[c.id];
+        return a ? `<td class="num"><span class="mark m-${a.a}">${MARK[a.a]}</span>${a.note ? `<div class="cnote">${esc(a.note)}</div>` : ''}</td>`
+                 : `<td class="num muted">-</td>`; }).join('')}
+    </tr>`;
+  }).join('');
+  $('#d-table').innerHTML = rs.length || ev.candidates.length
+    ? head + `<tbody>${body}</tbody>`
+    : '';
+  if (!rs.length) $('#d-table').insertAdjacentHTML('beforeend', `<tbody><tr><td colspan="5" class="empty">まだ回答はありません。</td></tr></tbody>`);
+  show('v-detail');
+}
+
+async function deleteEvent(){
+  if (!confirm(`「${CUR_EVENT.title}」を削除しますか？\n回答もすべて削除され、元に戻せません。`)) return;
+  await api('adminDeleteEvent', PW, CUR_ID);
+  toast('削除しました');
+  await loadList();
+}
+
+/* ================================================================
+ * 参加者画面
+ * ================================================================ */
+const P = { id:'', ev:null, name:'', mode:'new', answers:{} };
+
+function renderHeader(){
+  $('#p-header').hidden = false;
+  $('#p-title').textContent = P.ev.title;
+  $('#p-desc').textContent = P.ev.description;
+  $('#p-desc').hidden = !P.ev.description;
+}
+
+async function startParticipant(id){
+  P.id = id;
+  try {
+    P.ev = await api('getEventPublic', id);
+  } catch (e) {
+    setMsg('#fatal-msg', errText(e));
+    return show('v-fatal');
+  }
+  renderHeader();
+  show('v-pname');
+  $('#p-name').focus();
+}
+
+$('#pname-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const name = $('#p-name').value.trim();
+  if (!name.replace(/[\s　]+/g, '')) return setMsg('#pname-err', 'お名前を入力してください。');
+  setMsg('#pname-err', '');
+  setMsg('#pmode-err', '');
+  P.name = name;
+  $('#pm-name').textContent = name;
+  show('v-pmode');
+});
+
+async function chooseMode(mode){
+  setMsg('#pmode-err', '');
+  let r;
+  try { r = await api('lookupResponse', P.id, P.name); }
+  catch (e) { return setMsg('#pmode-err', errText(e)); }
+  P.ev = r.event;
+  renderHeader();
+  if (mode === 'edit') {
+    if (!r.found) {
+      show('v-pname');
+      return setMsg('#pname-err', `「${P.name}」さんの回答は見つかりませんでした。名前を確認してもう一度入力してください。（はじめて回答する場合は「新規作成」を選んでください）`);
+    }
+    P.answers = r.answers || {};
+  } else {
+    if (r.found) return setMsg('#pmode-err', '同じ名前の回答がすでにあります。内容を変える場合は「修正」を選んでください。');
+    P.answers = {};
+  }
+  P.mode = mode;
+  renderForm();
+  show('v-pform');
+}
+
+function renderForm(){
+  setMsg('#pform-err', '');
+  $('#pf-count').textContent = P.ev.responseCount;
+  $('#pf-who').textContent = `${P.name} さん（${P.mode === 'edit' ? '修正' : '新規'}）`;
+  $('#pf-cands').innerHTML = P.ev.candidates.map(c => {
+    const a = P.answers[c.id] || {};
+    return `<div class="pcand" data-cid="${esc(c.id)}">
+      <div class="pdate">${fmtDate(c.date)}</div>
+      <div class="pinfo">${esc(c.note)}</div>
+      <div class="choice" role="radiogroup">
+        ${['o', 't', 'x'].map(k => `<button type="button" class="${k}${a.a === k ? ' on' : ''}" data-k="${k}" aria-pressed="${a.a === k}">${MARK[k]}</button>`).join('')}
+      </div>
+      <input type="text" class="pnote" maxlength="200" value="${esc(a.note || '')}" placeholder="備考（任意）">
+    </div>`;
+  }).join('');
+}
+$('#pf-cands').addEventListener('click', ev => {
+  const b = ev.target.closest('.choice button');
+  if (!b) return;
+  b.parentNode.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+  b.closest('.pcand').classList.remove('missing');
+});
+
+async function submitForm(){
+  setMsg('#pform-err', '');
+  const answers = {};
+  let missing = 0;
+  $$('#pf-cands .pcand').forEach(el => {
+    const on = el.querySelector('.choice button.on');
+    el.classList.toggle('missing', !on);
+    if (!on) { missing++; return; }
+    answers[el.dataset.cid] = { a: on.dataset.k, note: el.querySelector('.pnote').value.trim() };
+  });
+  if (missing) return setMsg('#pform-err', `${MARKS} が選ばれていない候補日が ${missing} 件あります。`);
+  try {
+    const r = await api('submitResponse', P.id, P.name, answers, P.mode);
+    $('#pd-text').textContent = `${P.name} さんの回答を${P.mode === 'edit' ? '修正' : '登録'}しました。（現在の回答者数：${r.responseCount} 名）`;
+    show('v-pdone');
+  } catch (e) { setMsg('#pform-err', errText(e)); }
+}
+
+/* ================================================================
+ * ボタン操作
+ * ================================================================ */
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-act]');
+  if (!b) return;
+  const fail = e => alert(errText(e));
+  switch (b.dataset.act) {
+    case 'reload-list':   loadList().catch(fail); break;
+    case 'new':           openEdit(null); break;
+    case 'back-list':     loadList().catch(fail); break;
+    case 'add-cand':      addCand(); break;
+    case 'save':          saveEvent(); break;
+    case 'copy-url': {
+      const input = b.parentNode.querySelector('.url-input');
+      copyText(input.value, input); break;
+    }
+    case 'to-detail':     openDetail(EDIT.id).catch(fail); break;
+    case 'reload-detail': openDetail(CUR_ID).catch(fail); break;
+    case 'edit':          openEdit(CUR_EVENT); break;
+    case 'delete':        deleteEvent().catch(fail); break;
+    case 'p-new':         chooseMode('new'); break;
+    case 'p-edit':        chooseMode('edit'); break;
+    case 'p-back-name':   show('v-pname'); break;
+    case 'p-back-mode':   show('v-pmode'); break;
+    case 'p-submit':      submitForm(); break;
+    case 'p-restart':     $('#p-name').value = ''; setMsg('#pname-err', ''); show('v-pname'); break;
+  }
+});
+
+/* ================================================================
+ * 起動
+ * ================================================================ */
+(function init(){
+  try {
+    const params = getParams();
+    BASE_URL = params.baseUrl;
+    if (params.id) startParticipant(params.id);
+    else { show('v-login'); $('#login-pw').focus(); }
+  } catch (e) {
+    setMsg('#fatal-msg', '起動できませんでした：' + errText(e));
+    show('v-fatal');
+  }
+})();
+</script>
+</body>
+</html>
